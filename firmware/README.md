@@ -4,8 +4,11 @@ The Arduino sketch receives 3 × 3 patterns over Bluetooth LE as `PinVisual-01`.
 It drives nine continuous-rotation servos. Each pattern or reset moves changed
 pins one column at a time, from left to right. Up to two servos in the same
 column move together, with a 100 ms pause between groups. The board
-acknowledges the command after all the pulses stop. Start with all pins
-physically lowered when powering on or resetting the ESP32.
+acknowledges the command after all the pulses stop. The sketch never waits
+inside `loop()`, so Bluetooth and the Serial Monitor keep working while pins
+move; a second command that arrives mid-move is answered Busy and the app
+retries it. Start with all pins physically lowered when powering on or
+resetting the ESP32.
 
 ## Wire and test the 3 × 3 board
 
@@ -44,13 +47,24 @@ detected but the servo does not move.
 4. Send `u1` and `d1` to raise and lower the top-left pin, then repeat for pins
    2 through 9. Serial pin numbers start at 1, so `u9` raises the bottom-right pin
    on channel 8. Bare `u` and `d` default to pin 1.
-5. Send `s` to see the output status, assumed positions, and turn time. The
-   default is 350 ms per move. Each pin reverses for the same duration
-   it used to rise, even if the turn time has changed. For example, `t325`
-   sets a 325 ms turn for subsequent raises until restart. The full-grid
-   mode accepts 20–350 ms. Set `PV_SERVO_TURN_MS` in `config.h` to save
-   the calibrated default.
-   If the pin moves in reverse, swap `kUpUs` and `kDownUs` in the sketch.
+5. Send `s` to see the output status, assumed positions, pulse widths, and
+   raise and lower times (350 ms each by default). Calibrate in this order:
+   - **Direction.** If a pin moves the wrong way, swap `PV_UP_US` and
+     `PV_DOWN_US` in `config.h`.
+   - **Neutral trim.** A servo whose neutral is not exactly 1500 µs spins
+     faster one way than the other, so its pin drifts over many moves. Find
+     the width where it stands still and enter the difference from 1500 in
+     that pin's slot of `PV_TRIM_US`.
+   - **Times.** `t325` sets a 325 ms raise and `l300` a 300 ms lower, until
+     restart. A pin that creeps upward over repeated moves needs a longer
+     lower time; one that creeps downward needs a shorter one. A raised pin
+     lowers for the time that applied when it went up. The full-grid mode
+     accepts 20–350 ms, the most that fits `PV_MOVE_BUDGET_MS` (the slowest
+     full-grid change must finish inside the app's 3 s acknowledgement
+     timeout). Save the values as `PV_SERVO_TURN_MS` and `PV_SERVO_LOWER_MS`.
+   - **Re-zero.** The board can't sense pin positions. If the pins drifted,
+     or the ESP32 lost power with pins up, lower them by hand and send `z`
+     to mark every pin as lowered.
 6. Connect to `PinVisual-01` in the app. In **Display**, select multiple pins
    and tap **Send Pattern**, then use **Reset Physical Pins** to lower them.
    **Pin Test** exercises the top-left pin. See [the BLE protocol](../docs/PROTOCOL.md)
@@ -58,9 +72,14 @@ detected but the servo does not move.
 
 The firmware can detect an I²C write failure and report a hardware fault to the
 app. It has no sensor that verifies the servo has power or the pin has moved.
+After a failure it retries stopping the servos every 100 ms and looks for the
+driver again every 2 s, so a loose wire can be fixed without a restart. Pins
+that were mid-move when it failed are shown as `UNKNOWN` by `s`. Lower them by
+hand and send `z` before sending more patterns.
 
 To test a direct signal connection instead, set `PV_SERVO_BOARDS` to `0` in
 `config.h` and `PIN_TEST.usesPca9685` to `false` in `src/config/hardware.ts`. Connect
 the servo signal to GPIO18 and use a separate servo supply with shared ground.
 
-Run `npm run test:firmware` for the host-side protocol tests.
+Run `npm run test:firmware` for the host-side protocol and motion timing tests
+(`firmware/test/`). CI runs them on every push.

@@ -35,8 +35,25 @@
 // ---- Continuous-rotation servos ----
 // Serial u/d defaults to this grid pin (0 = top-left). Direct GPIO mode also uses it.
 #define PV_TEST_PIN 0
-// Time the servo spins to move the pin between its lowered and raised positions.
-#define PV_SERVO_TURN_MS 350
 #define PV_DIRECT_GPIO 18
 // 1 = drive the full grid on the PCA9685. 0 = drive the test pin through GPIO18.
 #define PV_SERVO_BOARDS 1
+
+// Pulse widths that spin a servo to raise and to lower its pin. A servo stands still at its neutral width
+// (about 1500 us). Swap the two if the pins move the wrong way.
+#define PV_UP_US 1400
+#define PV_DOWN_US 1600
+// Per-pin neutral correction in microseconds, in row order (pin 1 first), added to both widths above.
+// If a servo creeps when it should be still at 1500 us, its neutral is off: find the width where it stands
+// still (for example 1512) and enter the difference (12) here so it raises and lowers at equal speeds.
+#define PV_TRIM_US {0, 0, 0, 0, 0, 0, 0, 0, 0}
+
+// Time the servo spins to raise the pin, and to lower it again. A pin that drifts up over many moves needs a
+// longer lower time; one that drifts down needs a shorter one. Serial t<ms> and l<ms> try values until restart.
+#define PV_SERVO_TURN_MS 350
+#define PV_SERVO_LOWER_MS 350
+
+// The board acknowledges a pattern once every servo has stopped. The slowest full-grid change must finish within
+// this many milliseconds, which stays under the app's 3 s ACK timeout (PROTOCOL.ackTimeoutMs) with room for the
+// Bluetooth round trip. The sketch refuses turn times that would exceed it.
+#define PV_MOVE_BUDGET_MS 2600

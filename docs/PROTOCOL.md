@@ -130,6 +130,11 @@ Firmware reassembly rules:
   changed pins column by column, with up to two servos per group and a 100 ms
   pause between groups. It acknowledges after the last group stops. A pattern
   that matches the current positions is acknowledged at once.
+- While a move is running, a retry of that same command gets no immediate
+  answer (its ACK is sent when the move ends). Any other command is answered
+  `0x06` Busy, which the board does not remember, so the app's retry is
+  carried out normally once the pins stop. A disconnect mid-move lets the move
+  finish without acknowledging it.
 - If the CRC fails, you may reply with status `0x01` using the commandId from
   the header, or stay silent. The app retries either way.
 - **De-duplication (required):** the app retries with the **same commandId and

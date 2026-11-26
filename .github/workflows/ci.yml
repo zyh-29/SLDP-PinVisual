@@ -35,5 +35,8 @@ jobs:
       - name: Unit tests
         run: npx jest --ci
 
+      - name: Firmware tests
+        run: npm run test:firmware
+
       - name: Web build
         run: npm run build:web

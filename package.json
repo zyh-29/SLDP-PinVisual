@@ -55,7 +55,7 @@
     "test": "jest",
     "typecheck": "tsc --noEmit",
     "train:voice": "node scripts/train-voice-model.mjs",
-    "test:firmware": "mkdir -p node_modules/.cache && c++ -std=c++17 -Wall -Wextra -Werror -o node_modules/.cache/firmware-protocol-test firmware/test/protocol_test.cpp firmware/pinvisual-esp32/protocol.cpp && node_modules/.cache/firmware-protocol-test",
+    "test:firmware": "mkdir -p node_modules/.cache && c++ -std=c++17 -Wall -Wextra -Werror -o node_modules/.cache/firmware-protocol-test firmware/test/protocol_test.cpp firmware/pinvisual-esp32/protocol.cpp && c++ -std=c++17 -Wall -Wextra -Werror -o node_modules/.cache/firmware-motion-test firmware/test/motion_test.cpp firmware/pinvisual-esp32/motion.cpp && node_modules/.cache/firmware-protocol-test && node_modules/.cache/firmware-motion-test",
     "build:android:dev": "npx eas-cli@latest build --profile development --platform android"
   },
   "private": true,

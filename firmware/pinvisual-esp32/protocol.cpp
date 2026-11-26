@@ -32,6 +32,24 @@ Board::Board(uint8_t rows, uint8_t cols, PinOutput& out) : rows_(rows), cols_(co
 void Board::resetSession() {
   dropPartial();
   haveLast_ = false;
+  pending_ = false;
+}
+
+void Board::remember(uint16_t id, uint8_t type, uint8_t status) {
+  haveLast_ = true;
+  lastId_ = id;
+  lastType_ = type;
+  lastStatus_ = status;
+}
+
+bool Board::finish(bool ok, uint8_t ack[kAckSize]) {
+  if (!pending_) return false;
+  pending_ = false;
+  const uint8_t status = ok ? kOk : kHardwareFault;
+  if (ok) applied_++;
+  remember(pendingId_, pendingType_, status);
+  encodeAck(pendingId_, pendingType_, status, ack);
+  return true;
 }
 
 void Board::dropPartial() {
@@ -116,8 +134,35 @@ bool Board::handle(uint16_t chunkCommandId, uint8_t ack[kAckSize]) {
     return true;
   }
 
-  uint8_t status;
-  if (type == kSetPattern) {
+  // A retry of the command whose move is running: it is answered when the move ends.
+  if (pending_ && pendingId_ == commandId && pendingType_ == type) return false;
+
+  // Turns what the pins did into a status. A move in progress is acknowledged by finish().
+  auto apply = [&](OutputResult r, uint8_t& status) {
+    switch (r) {
+      case OutputResult::kDone:
+        applied_++;
+        status = kOk;
+        return true;
+      case OutputResult::kStarted:
+        pending_ = true;
+        pendingId_ = commandId;
+        pendingType_ = type;
+        return false;
+      case OutputResult::kBusy:
+        status = kBusy;
+        return true;
+      case OutputResult::kFault:
+        break;
+    }
+    status = kHardwareFault;
+    return true;
+  };
+
+  uint8_t status = kOk;
+  if (pending_) {
+    status = kBusy;  // one move at a time; the app retries
+  } else if (type == kSetPattern) {
     if (payloadLength < 2) {
       status = kBadLength;
     } else {
@@ -127,30 +172,22 @@ bool Board::handle(uint16_t chunkCommandId, uint8_t ack[kAckSize]) {
         status = kBadLength;
       } else if (rows != rows_ || cols != cols_) {
         status = kDimensionMismatch;
-      } else if (!out_.show(payload + 2, rows, cols)) {
-        status = kHardwareFault;
-      } else {
-        applied_++;
-        status = kOk;
+      } else if (!apply(out_.show(payload + 2, rows, cols), status)) {
+        return false;
       }
     }
   } else if (type == kReset) {
     if (payloadLength != 0) {
       status = kBadLength;
-    } else if (!out_.lowerAll()) {
-      status = kHardwareFault;
-    } else {
-      applied_++;
-      status = kOk;
+    } else if (!apply(out_.lowerAll(), status)) {
+      return false;
     }
   } else {
     status = kUnknownType;
   }
 
-  haveLast_ = true;
-  lastId_ = commandId;
-  lastType_ = type;
-  lastStatus_ = status;
+  // Busy is not remembered, so a retry of the same command is carried out later.
+  if (status != kBusy) remember(commandId, type, status);
   encodeAck(commandId, type, status, ack);
   return true;
 }

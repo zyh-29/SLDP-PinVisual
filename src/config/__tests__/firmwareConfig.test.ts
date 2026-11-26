@@ -5,7 +5,7 @@
 import { readFileSync } from 'fs';
 import { join } from 'path';
 
-import { BLE, GRID, PIN_TEST, SERVO_LAYOUT } from '../hardware';
+import { BLE, GRID, PIN_TEST, PROTOCOL, SERVO_LAYOUT } from '../hardware';
 
 const config = readFileSync(join(__dirname, '../../../firmware/pinvisual-esp32/config.h'), 'utf8');
 const define = (name: string) => {
@@ -31,6 +31,13 @@ describe('firmware config matches the app', () => {
   it('servo wiring', () => {
     expect(Number(define('PV_CHANNELS_PER_BOARD'))).toBe(SERVO_LAYOUT.channelsPerBoard);
     expect(Number(define('PV_FIRST_I2C_ADDRESS'))).toBe(SERVO_LAYOUT.firstI2cAddress);
+  });
+
+  it('the slowest move finishes before the app gives up on the acknowledgement', () => {
+    const budget = Number(define('PV_MOVE_BUDGET_MS'));
+    expect(budget).toBeGreaterThan(0);
+    // Leave time for the Bluetooth write and notification on top of the move itself.
+    expect(budget).toBeLessThanOrEqual(PROTOCOL.ackTimeoutMs - 300);
   });
 
   it('the test servo output (Pin Test tab)', () => {

@@ -73,23 +73,29 @@ static Bytes pattern(uint8_t rows, uint8_t cols, std::vector<int> raised) {
   return p;
 }
 
-// A fake set of servo boards.
+// A fake set of servo boards. With `slow`, a move starts and the test ends it with Board::finish().
 struct FakeServos : PinOutput {
   std::vector<bool> pins;
   int moves = 0;
   bool broken = false;
-  bool show(const uint8_t* bitmap, uint8_t rows, uint8_t cols) override {
-    if (broken) return false;
+  bool slow = false;
+  bool busy = false;
+  OutputResult result() {
+    if (broken) return OutputResult::kFault;
+    if (busy) return OutputResult::kBusy;
+    moves++;
+    return slow ? OutputResult::kStarted : OutputResult::kDone;
+  }
+  OutputResult show(const uint8_t* bitmap, uint8_t rows, uint8_t cols) override {
+    if (broken || busy) return result();
     pins.assign(rows * cols, false);
     for (int i = 0; i < rows * cols; i++) pins[i] = pinRaised(bitmap, i);
-    moves++;
-    return true;
+    return result();
   }
-  bool lowerAll() override {
-    if (broken) return false;
+  OutputResult lowerAll() override {
+    if (broken || busy) return result();
     pins.assign(pins.size(), false);
-    moves++;
-    return true;
+    return result();
   }
 };
 
@@ -222,6 +228,69 @@ int main() {
     CHECK(send(b, {hex("01 00 00 01")}).empty());
     CHECK(send(b, {hex("01 00 00 00 01")}).empty());
     CHECK(send(b, {hex("01 00 02 02 01")}).empty());
+  });
+
+  test("a moving pattern is acknowledged when the servos stop", [] {
+    FakeServos out;
+    out.slow = true;
+    Board b(3, 3, out);
+    const auto cs = chunks(20, message(kSetPattern, 20, pattern(3, 3, {4})));
+    CHECK(send(b, cs).empty());  // no answer while the pins move
+    CHECK(b.waiting() && b.applied() == 0);
+    CHECK(send(b, cs).empty());  // a retry meanwhile waits for the same move
+    CHECK(out.moves == 1);
+    uint8_t ack[kAckSize];
+    CHECK(b.finish(true, ack));
+    CHECK(ack[2] == 20 && ack[6] == kSetPattern && ack[7] == kOk && b.applied() == 1 && !b.waiting());
+    CHECK(send(b, cs).substr(21, 2) == "00");  // a later retry gets the remembered answer
+    CHECK(out.moves == 1);
+    CHECK(!b.finish(true, ack));  // nothing is waiting
+  });
+
+  test("a move that fails is acknowledged as a hardware fault", [] {
+    FakeServos out;
+    out.slow = true;
+    Board b(3, 3, out);
+    CHECK(send(b, chunks(21, message(kReset, 21, {}))).empty());
+    uint8_t ack[kAckSize];
+    CHECK(b.finish(false, ack));
+    CHECK(ack[6] == kReset && ack[7] == kHardwareFault && b.applied() == 0);
+  });
+
+  test("another command while the pins move is answered busy, then carried out on retry", [] {
+    FakeServos out;
+    out.slow = true;
+    Board b(3, 3, out);
+    send(b, chunks(30, message(kSetPattern, 30, pattern(3, 3, {0}))));
+    const auto next = chunks(31, message(kSetPattern, 31, pattern(3, 3, {8})));
+    CHECK(send(b, next).substr(21, 2) == "06");
+    CHECK(out.moves == 1);
+    uint8_t ack[kAckSize];
+    CHECK(b.finish(true, ack) && ack[2] == 30);
+    out.slow = false;
+    CHECK(send(b, next).substr(21, 2) == "00");  // busy was not remembered
+    CHECK(out.moves == 2 && out.pins[8]);
+  });
+
+  test("busy output (a serial monitor move) is answered busy and not remembered", [] {
+    FakeServos out;
+    out.busy = true;
+    Board b(3, 3, out);
+    const auto cs = chunks(40, message(kSetPattern, 40, pattern(3, 3, {1})));
+    CHECK(send(b, cs).substr(21, 2) == "06");
+    out.busy = false;
+    CHECK(send(b, cs).substr(21, 2) == "00");
+    CHECK(out.moves == 1);
+  });
+
+  test("a disconnect during a move: the move is not acknowledged", [] {
+    FakeServos out;
+    out.slow = true;
+    Board b(3, 3, out);
+    send(b, chunks(50, message(kSetPattern, 50, pattern(3, 3, {2}))));
+    b.resetSession();
+    uint8_t ack[kAckSize];
+    CHECK(!b.finish(true, ack));
   });
 
   printf(failures ? "\n%d check(s) failed\n" : "\nAll firmware protocol tests passed\n", failures);
