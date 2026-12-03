@@ -32,28 +32,41 @@
 // Nominal PCA9685 oscillator frequency. Adjust if measured pulses differ from the requested widths.
 #define PV_OSCILLATOR_HZ 25000000
 
-// ---- Continuous-rotation servos ----
+// ---- 180-degree (positional) servos ----
 // Serial u/d defaults to this grid pin (0 = top-left). Direct GPIO mode also uses it.
 #define PV_TEST_PIN 0
 #define PV_DIRECT_GPIO 18
 // 1 = drive the full grid on the PCA9685. 0 = drive the test pin through GPIO18.
 #define PV_SERVO_BOARDS 1
 
-// Pulse widths that spin a servo to raise and to lower its pin. A servo stands still at its neutral width
-// (about 1500 us). Swap the two if the pins move the wrong way.
-#define PV_UP_US 1400
-#define PV_DOWN_US 1600
-// Per-pin neutral correction in microseconds, in row order (pin 1 first), added to both widths above.
-// If a servo creeps when it should be still at 1500 us, its neutral is off: find the width where it stands
-// still (for example 1512) and enter the difference (12) here so it raises and lowers at equal speeds.
-#define PV_TRIM_US {0, 0, 0, 0, 0, 0, 0, 0, 0}
+// Each pin's horn swings around LEVEL: horizontal, pointing toward its pin, so the link stays close to straight.
+// Per-pin pulse (us) that holds the horn level, in row order (pin 1 first). A horn can only sit on the spline in
+// 15-17 degree steps, so each servo's level differs. Find it with the serial c, +, -, v commands and save with w;
+// values saved on the board override these defaults.
+#define PV_LEVEL_US {1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500}
+// Per pin: 1 if a longer pulse raises the pin, -1 if a shorter one does (serial f flips it).
+// The v4 right rack mounts the right-column servos mirrored (shafts facing the other way), so pins 3, 6 and 9
+// turn the opposite way for "up".
+#define PV_UP_DIR {1, 1, -1, 1, 1, -1, 1, 1, -1}
+// How far up and down swing from level, in us (about 11 us per degree). Up swings further than down so the pins
+// rise higher: 360 us is about 32 degrees (about 9 mm of travel with the 10 mm horn hole), 250 us about 22 degrees.
+// Above about 420 us the pin's fork can reach the guide plate. Serial a<us> and b<us> change them.
+#define PV_UP_SWING_US 360
+#define PV_DOWN_SWING_US 250
+// Every pulse is clamped to this range (the servo's rated travel).
+#define PV_PULSE_MIN_US 500
+#define PV_PULSE_MAX_US 2500
+// 0 = stop the pulses once a servo has had time to arrive: it goes quiet and draws no holding current, and the
+// gearbox keeps the light pin in place. 1 = keep sending the pulse so each servo actively holds its pin (it hums).
+#define PV_HOLD_PINS 0
 
-// Time the servo spins to raise the pin, and to lower it again. A pin that drifts up over many moves needs a
-// longer lower time; one that drifts down needs a shorter one. Serial t<ms> and l<ms> try values until restart.
+// How long each servo gets the pulse before it is released: enough to finish the swing (about 0.1 s per 60 degrees)
+// with margin, even for the first move after power-up from an unknown angle. 350 ms is the most PV_MOVE_BUDGET_MS
+// allows for a full-grid change. Serial t<ms> and l<ms> try values until restart.
 #define PV_SERVO_TURN_MS 350
 #define PV_SERVO_LOWER_MS 350
 
-// The board acknowledges a pattern once every servo has stopped. The slowest full-grid change must finish within
-// this many milliseconds, which stays under the app's 3 s ACK timeout (PROTOCOL.ackTimeoutMs) with room for the
+// The board acknowledges a pattern once every servo has reached its position. The slowest full-grid change must
+// finish within this many milliseconds, which stays under the app's 3 s ACK timeout (PROTOCOL.ackTimeoutMs) with room for the
 // Bluetooth round trip. The sketch refuses turn times that would exceed it.
 #define PV_MOVE_BUDGET_MS 2600

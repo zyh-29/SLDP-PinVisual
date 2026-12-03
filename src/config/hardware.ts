@@ -47,8 +47,8 @@ export const BLE = {
 
 /**
  * How long after the board's acknowledgement a pin counts as still. The board acknowledges once a servo has
- * finished its move (see docs/PROTOCOL.md); a continuous-rotation servo still coasts a little after its pulses
- * stop. Anything timed on the pins (a braille cell's time) starts after this.
+ * finished its move (see docs/PROTOCOL.md); a servo can still settle a little after it reaches its angle.
+ * Anything timed on the pins (a braille cell's time) starts after this.
  */
 export const PIN_SETTLE_MS = 100;
 

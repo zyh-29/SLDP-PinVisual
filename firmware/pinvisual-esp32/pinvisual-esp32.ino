@@ -1,10 +1,13 @@
-// PinVisual 3 x 3 continuous-rotation servo board.
+// PinVisual 3 x 3 board with 180-degree (positional) servos.
 //
-// loop() never waits for a servo: motion.cpp times each move, and the board acknowledges a command when its move
-// ends. Bluetooth, the serial monitor and stop retries keep running while the pins move.
+// Each pin's servo turns to an angle: up and down are set around that pin's level pulse (horn horizontal, pointing
+// at its pin), calibrated from the serial monitor and saved on the board. loop() never waits for a servo:
+// motion.cpp times each move, and the board acknowledges a command when its move ends. Bluetooth, the serial
+// monitor and stop retries keep running while the pins move.
 #include <BLE2902.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
+#include <Preferences.h>
 #include <atomic>
 #include <freertos/queue.h>
 #include <stdlib.h>
@@ -39,13 +42,22 @@ constexpr uint32_t kRecoverEveryMs = 2000;
 constexpr uint32_t kReadvertiseMs = 100;
 constexpr uint32_t kIdleLoopMs = 5;
 
-constexpr int16_t kTrimUs[] = PV_TRIM_US;
+constexpr int16_t kLevelUs[] = PV_LEVEL_US;
+constexpr int8_t kUpDir[] = PV_UP_DIR;
+// Calibration nudges (serial + and -) default to this step.
+constexpr long kNudgeUs = 10;
+// Swings the serial a and b commands accept. Above about 420 us the pin's fork can reach the guide plate.
+constexpr long kMinSwingUs = 100;
+constexpr long kMaxSwingUs = 420;
+// Where the calibration is saved on the board (the same keys as the PinVisual_Calibrate sketch).
+constexpr char kPrefsNamespace[] = "pinvisual";
 
-constexpr bool trimsValid() {
-  for (int16_t trim : kTrimUs) {
-    if (PV_UP_US + trim < 1000 || PV_UP_US + trim > 2000 || PV_DOWN_US + trim < 1000 || PV_DOWN_US + trim > 2000) {
-      return false;
-    }
+constexpr bool levelsValid() {
+  for (int16_t level : kLevelUs) {
+    if (level < PV_PULSE_MIN_US || level > PV_PULSE_MAX_US) return false;
+  }
+  for (int8_t dir : kUpDir) {
+    if (dir != 1 && dir != -1) return false;
   }
   return true;
 }
@@ -53,8 +65,11 @@ constexpr bool trimsValid() {
 static_assert(PV_TEST_PIN >= 0 && PV_TEST_PIN < PV_ROWS * PV_COLS, "Invalid test pin");
 static_assert(!PV_SERVO_BOARDS || kPinCount <= PV_CHANNELS_PER_BOARD, "Grid exceeds one PCA9685");
 static_assert(kPinCount <= pinvisual::kMaxPins, "Grid exceeds the motion planner");
-static_assert(sizeof(kTrimUs) / sizeof(kTrimUs[0]) == kPinCount, "PV_TRIM_US needs one value per pin");
-static_assert(trimsValid(), "PV_UP_US, PV_DOWN_US plus PV_TRIM_US must stay within 1000-2000 us");
+static_assert(sizeof(kLevelUs) / sizeof(kLevelUs[0]) == kPinCount, "PV_LEVEL_US needs one value per pin");
+static_assert(sizeof(kUpDir) / sizeof(kUpDir[0]) == kPinCount, "PV_UP_DIR needs one value per pin");
+static_assert(levelsValid(), "PV_LEVEL_US must be within PV_PULSE_MIN_US-PV_PULSE_MAX_US, PV_UP_DIR 1 or -1");
+static_assert(PV_UP_SWING_US >= kMinSwingUs && PV_UP_SWING_US <= kMaxSwingUs, "PV_UP_SWING_US out of range");
+static_assert(PV_DOWN_SWING_US >= kMinSwingUs && PV_DOWN_SWING_US <= kMaxSwingUs, "PV_DOWN_SWING_US out of range");
 static_assert(PV_SERVO_TURN_MS >= kMinTurnMs && PV_SERVO_TURN_MS <= kMaxTurnMs,
               "PV_SERVO_TURN_MS does not fit PV_MOVE_BUDGET_MS");
 static_assert(PV_SERVO_LOWER_MS >= kMinTurnMs && PV_SERVO_LOWER_MS <= kMaxTurnMs,
@@ -110,8 +125,9 @@ class Driver : public pinvisual::ServoDriver {
 };
 
 const pinvisual::MotionSettings kMotionSettings = {
-    PV_ROWS, PV_COLS, kFirstPin, kPinLimit, PV_UP_US, PV_DOWN_US, kTrimUs,
-    PV_SERVO_TURN_MS, PV_SERVO_LOWER_MS, kBatchSize, kBatchPauseMs,
+    PV_ROWS,          PV_COLS,          kFirstPin,       kPinLimit,       kLevelUs,
+    kUpDir,           PV_UP_SWING_US,   PV_DOWN_SWING_US, PV_PULSE_MIN_US, PV_PULSE_MAX_US,
+    PV_SERVO_TURN_MS, PV_SERVO_LOWER_MS, kBatchSize,      kBatchPauseMs,   PV_HOLD_PINS != 0,
 };
 
 Driver driver;
@@ -122,6 +138,8 @@ void printUnknownPins() {
     if (motion.unknown(pin)) Serial.printf(" %u", static_cast<unsigned>(pin + 1));
   }
 }
+
+void lowerAllPins(const char* why);
 
 // Connects the protocol to the motion planner.
 class Grid : public pinvisual::PinOutput {
@@ -150,9 +168,9 @@ class Grid : public pinvisual::PinOutput {
         Serial.println("Pattern refused: servo output unavailable (send s for details)");
         return OutputResult::kFault;
       case Motion::Start::kFault:
-        Serial.print("Servo output write failed. Check wiring. Lower pins");
+        Serial.print("Servo output write failed. Check wiring. Pins");
         printUnknownPins();
-        Serial.println(" by hand, then send z.");
+        Serial.println(" are driven again by the next move.");
         break;
     }
     return OutputResult::kFault;
@@ -172,6 +190,10 @@ std::atomic<bool> connected{false};
 std::atomic<bool> disconnected{false};
 
 bool serialMove = false;
+// Calibration: the pin selected with c<n> and the pulse last sent to it.
+long calPin = -1;
+int calUs = 1500;
+Preferences prefs;
 uint32_t lastStopRetry = 0;
 uint32_t lastRecover = 0;
 bool readvertisePending = false;
@@ -225,6 +247,7 @@ void startServos() {
 #else
   Serial.printf("Servo signal on GPIO%d\n", PV_DIRECT_GPIO);
 #endif
+  lowerAllPins("Lowering every pin");
 }
 
 // Retries failed stops and restarts a servo driver that stopped answering. Only between moves.
@@ -237,21 +260,15 @@ void maintainServos(uint32_t now) {
   if (motion.hardwareOk() || now - lastRecover < kRecoverEveryMs) return;
   lastRecover = now;
   if (!driver.begin() || !motion.hardwareReady()) return;
-  if (motion.unknownCount() == 0) {
-    Serial.println("Servo output ready");
-  } else {
-    Serial.print("Servo driver answering again. Lower pins");
-    printUnknownPins();
-    Serial.println(" by hand, then send z.");
-  }
+  lowerAllPins("Servo output ready again. Lowering every pin");
 }
 
 void onMoveEnded(Motion::Tick result) {
   const bool ok = result == Motion::Tick::kFinished;
   if (!ok) {
-    Serial.print("Servo output write failed. Check wiring. Lower pins");
+    Serial.print("Servo output write failed. Check wiring. Pins");
     printUnknownPins();
-    Serial.println(" by hand, then send z.");
+    Serial.println(" are driven again by the next move.");
   } else if (serialMove) {
     Serial.println("Done");
   }
@@ -263,15 +280,65 @@ void onMoveEnded(Motion::Tick result) {
 // ---- Serial monitor ----
 
 void printStatus() {
-  Serial.printf("Servo output %s. Raise %lu ms, lower %lu ms (limit %lu ms).\n",
-                motion.available() ? "ready" : (motion.hardwareOk() ? "waiting for z" : "unavailable"),
-                static_cast<unsigned long>(motion.raiseMs()), static_cast<unsigned long>(motion.lowerMs()),
-                static_cast<unsigned long>(kMaxTurnMs));
+  Serial.printf("Servo output %s. Raise %lu ms, lower %lu ms (limit %lu ms). Up swing %u us, down swing %u us, %s.\n",
+                motion.available() ? "ready" : "unavailable", static_cast<unsigned long>(motion.raiseMs()),
+                static_cast<unsigned long>(motion.lowerMs()), static_cast<unsigned long>(kMaxTurnMs),
+                motion.upSwingUs(), motion.downSwingUs(), PV_HOLD_PINS ? "holding" : "not holding");
   for (size_t pin = kFirstPin; pin < kPinLimit; ++pin) {
     const char* state = motion.unknown(pin) ? "UNKNOWN" : (motion.raised(pin) ? "UP" : "DOWN");
-    Serial.printf("  %u: %-7s up %d us, down %d us\n", static_cast<unsigned>(pin + 1), state, PV_UP_US + kTrimUs[pin],
-                  PV_DOWN_US + kTrimUs[pin]);
+    Serial.printf("  %u: %-7s level %d us, dir %+d, up %u us, down %u us%s\n", static_cast<unsigned>(pin + 1), state,
+                  motion.levelUs(pin), motion.upDir(pin), motion.pulseFor(pin, true), motion.pulseFor(pin, false),
+                  static_cast<long>(pin) == calPin ? "  <- calibrating" : "");
   }
+}
+
+// Starts lowering every pin (unknown pins are driven too). Used at power-up, after recovery and by z.
+void lowerAllPins(const char* why) {
+  const bool target[kPinCount]{};
+  const Motion::Start result = motion.start(target, millis());
+  if (result == Motion::Start::kStarted) {
+    Serial.printf("%s\n", why);
+    serialMove = true;
+  } else if (result == Motion::Start::kBusy) {
+    Serial.println("Pins are moving. Try again when they stop.");
+  } else if (result == Motion::Start::kFault) {
+    onMoveEnded(Motion::Tick::kFault);
+  }
+}
+
+// ---- Calibration (saved in the board's flash, read at power-up) ----
+
+void loadCalibration() {
+  prefs.begin(kPrefsNamespace, true);
+  motion.setUpSwingUs(prefs.getInt("upsw", PV_UP_SWING_US));
+  motion.setDownSwingUs(prefs.getInt("dnsw", PV_DOWN_SWING_US));
+  for (size_t pin = kFirstPin; pin < kPinLimit; ++pin) {
+    char key[8];
+    snprintf(key, sizeof(key), "lv%u", static_cast<unsigned>(pin));
+    motion.setLevelUs(pin, motion.clampUs(prefs.getInt(key, kLevelUs[pin])));
+    snprintf(key, sizeof(key), "dr%u", static_cast<unsigned>(pin));
+    if (prefs.getChar(key, kUpDir[pin]) != motion.upDir(pin)) motion.flipUpDir(pin);
+  }
+  prefs.end();
+}
+
+void saveCalibration() {
+  prefs.begin(kPrefsNamespace, false);
+  prefs.putInt("upsw", motion.upSwingUs());
+  prefs.putInt("dnsw", motion.downSwingUs());
+  for (size_t pin = kFirstPin; pin < kPinLimit; ++pin) {
+    char key[8];
+    snprintf(key, sizeof(key), "lv%u", static_cast<unsigned>(pin));
+    prefs.putInt(key, motion.levelUs(pin));
+    snprintf(key, sizeof(key), "dr%u", static_cast<unsigned>(pin));
+    prefs.putChar(key, motion.upDir(pin));
+  }
+  prefs.end();
+  Serial.print("Calibration saved. To make it the default, set in config.h:\n#define PV_LEVEL_US {");
+  for (size_t pin = 0; pin < kPinCount; ++pin) Serial.printf("%s%d", pin ? ", " : "", motion.levelUs(pin));
+  Serial.print("}\n#define PV_UP_DIR {");
+  for (size_t pin = 0; pin < kPinCount; ++pin) Serial.printf("%s%d", pin ? ", " : "", motion.upDir(pin));
+  Serial.printf("}\n#define PV_UP_SWING_US %u\n#define PV_DOWN_SWING_US %u\n", motion.upSwingUs(), motion.downSwingUs());
 }
 
 // Reads a whole number after the command letter. False when the text is not a number.
@@ -328,6 +395,60 @@ void setTurnTime(bool raise, const char* arg) {
   }
 }
 
+bool needCalPin() {
+  if (calPin >= static_cast<long>(kFirstPin)) return true;
+  Serial.println("Select a pin first with c<n>, for example c1");
+  return false;
+}
+
+// c<n>: select pin n for calibration and move it to its level pulse.
+void selectCalPin(const char* arg) {
+  long number;
+  if (!parseNumber(arg, number) || number <= static_cast<long>(kFirstPin) || number > static_cast<long>(kPinLimit)) {
+    Serial.printf("Use c%u through c%u to calibrate a pin\n", static_cast<unsigned>(kFirstPin + 1),
+                  static_cast<unsigned>(kPinLimit));
+    return;
+  }
+  calPin = number - 1;
+  calUs = motion.levelUs(calPin);
+  if (!motion.nudge(calPin, calUs)) {
+    Serial.println("Pins are moving or the servo output is unavailable. Try again.");
+    return;
+  }
+  Serial.printf("Pin %ld at its level pulse %d us. Use + and - until the horn is horizontal, pointing at its pin, "
+                "then v.\n", number, calUs);
+}
+
+// +<us> / -<us>: move the calibration pin by that many microseconds (10 when no number).
+void nudgeCalPin(int sign, const char* arg) {
+  if (!needCalPin()) return;
+  long step = kNudgeUs;
+  if (*arg && (!parseNumber(arg, step) || step <= 0 || step > 500)) {
+    Serial.println("Use +<us> or -<us> with 1-500, or just + or -");
+    return;
+  }
+  calUs = motion.clampUs(calUs + sign * step);
+  if (!motion.nudge(calPin, calUs)) {
+    Serial.println("Pins are moving or the servo output is unavailable. Try again.");
+    return;
+  }
+  Serial.printf("Pin %ld: %d us\n", calPin + 1, calUs);
+}
+
+void setSwing(bool up, const char* arg) {
+  long us;
+  if (!parseNumber(arg, us) || us < kMinSwingUs || us > kMaxSwingUs) {
+    Serial.printf("Use %c%ld through %c%ld (us from level)\n", up ? 'a' : 'b', kMinSwingUs, up ? 'a' : 'b', kMaxSwingUs);
+    return;
+  }
+  if (up) {
+    motion.setUpSwingUs(us);
+  } else {
+    motion.setDownSwingUs(us);
+  }
+  Serial.printf("%s swing %ld us from the next move. Send w to save.\n", up ? "Up" : "Down", us);
+}
+
 void serialCommand(const char* line) {
   const char* arg = line + 1;
   switch (line[0]) {
@@ -343,14 +464,42 @@ void serialCommand(const char* line) {
       setTurnTime(line[0] == 't', arg);
       break;
     case 'z':
-      if (motion.markAllLowered()) {
-        Serial.println(motion.available() ? "All pins marked lowered" : "All pins marked lowered (servo output unavailable)");
-      } else {
+      if (!motion.forgetPositions()) {
         Serial.println("Pins are moving. Try again when they stop.");
+      } else if (!motion.available()) {
+        Serial.println("Servo output unavailable (send s for details)");
+      } else {
+        lowerAllPins("Lowering every pin");
       }
       break;
+    case 'c':
+      selectCalPin(arg);
+      break;
+    case '+':
+    case '-':
+      nudgeCalPin(line[0] == '+' ? 1 : -1, arg);
+      break;
+    case 'v':
+      if (!needCalPin()) break;
+      motion.setLevelUs(calPin, calUs);
+      Serial.printf("Pin %ld level %d us: up %u us, down %u us. Test with u%ld / d%ld, send w to save.\n", calPin + 1,
+                    calUs, motion.pulseFor(calPin, true), motion.pulseFor(calPin, false), calPin + 1, calPin + 1);
+      break;
+    case 'f':
+      if (!needCalPin()) break;
+      motion.flipUpDir(calPin);
+      Serial.printf("Pin %ld now raises with a %s pulse. Send w to save.\n", calPin + 1,
+                    motion.upDir(calPin) > 0 ? "longer" : "shorter");
+      break;
+    case 'a':
+    case 'b':
+      setSwing(line[0] == 'a', arg);
+      break;
+    case 'w':
+      saveCalibration();
+      break;
     default:
-      Serial.println("Commands: s, u<n>, d<n>, t<ms>, l<ms>, z");
+      Serial.println("Commands: s, u<n>, d<n>, z, c<n>, +, -, v, f, a<us>, b<us>, w, t<ms>, l<ms>");
       break;
   }
 }
@@ -377,10 +526,12 @@ void readSerial() {
 void setup() {
   Serial.begin(115200);
   delay(500);
+  loadCalibration();
   startServos();
   Serial.println(
-      "Serial Monitor: s = status, u/d = test pin up/down, u<n>/d<n> = pin n, t<ms> = raise time, l<ms> = lower time, "
-      "z = mark all pins lowered (after lowering them by hand)");
+      "Serial Monitor: s = status, u/d = test pin up/down, u<n>/d<n> = pin n, z = lower every pin.\n"
+      "Calibrate: c<n> = select pin n at its level, +/- (or +<us>/-<us>) = nudge, v = this is level, f = flip up/down,\n"
+      "a<us> / b<us> = up / down swing from level, w = save. t<ms> / l<ms> = raise / lower travel time.");
 
   writes = xQueueCreate(4, sizeof(CommandWrite));
   if (!writes) {

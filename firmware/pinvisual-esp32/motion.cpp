@@ -3,11 +3,29 @@
 namespace pinvisual {
 
 Motion::Motion(const MotionSettings& settings, ServoDriver& driver)
-    : s_(settings), driver_(driver), raiseMs_(settings.raiseMs), lowerMs_(settings.lowerMs) {}
+    : s_(settings),
+      driver_(driver),
+      raiseMs_(settings.raiseMs),
+      lowerMs_(settings.lowerMs),
+      upSwingUs_(settings.upSwingUs),
+      downSwingUs_(settings.downSwingUs) {
+  for (size_t pin = 0; pin < kMaxPins; ++pin) {
+    const bool inGrid = pin < size_t{settings.rows} * settings.cols;
+    levelUs_[pin] = inGrid && settings.levelUs ? settings.levelUs[pin] : 1500;
+    upDir_[pin] = inGrid && settings.upDir && settings.upDir[pin] < 0 ? -1 : 1;
+    unknown_[pin] = true;  // nothing is known until the first move drives the pin
+  }
+}
+
+uint16_t Motion::clampUs(int us) const {
+  if (us < s_.minUs) return s_.minUs;
+  if (us > s_.maxUs) return s_.maxUs;
+  return static_cast<uint16_t>(us);
+}
 
 uint16_t Motion::pulseFor(size_t pin, bool up) const {
-  const int us = (up ? s_.upUs : s_.downUs) + (s_.trimUs ? s_.trimUs[pin] : 0);
-  return static_cast<uint16_t>(us);
+  const int swing = up ? upSwingUs_ : -static_cast<int>(downSwingUs_);
+  return clampUs(levelUs_[pin] + upDir_[pin] * swing);
 }
 
 size_t Motion::unknownCount() const {
@@ -28,18 +46,29 @@ bool Motion::retryStops() {
 
 bool Motion::hardwareReady() {
   if (moving()) return false;
-  for (size_t pin = s_.firstPin; pin < s_.pinLimit; ++pin) stopPending_[pin] = true;
+  for (size_t pin = s_.firstPin; pin < s_.pinLimit; ++pin) {
+    stopPending_[pin] = true;
+    unknown_[pin] = true;
+  }
   hardwareOk_ = retryStops();
   return hardwareOk_;
 }
 
-bool Motion::markAllLowered() {
+bool Motion::forgetPositions() {
   if (moving()) return false;
-  for (size_t pin = 0; pin < kMaxPins; ++pin) {
-    lowerForMs_[pin] = 0;
-    unknown_[pin] = false;
-  }
+  for (size_t pin = s_.firstPin; pin < s_.pinLimit; ++pin) unknown_[pin] = true;
   return true;
+}
+
+bool Motion::nudge(size_t pin, uint16_t us) {
+  if (moving() || !available() || pin < s_.firstPin || pin >= s_.pinLimit) return false;
+  unknown_[pin] = true;
+  stopPending_[pin] = false;
+  if (driver_.pulse(pin, clampUs(us))) return true;
+  stopPending_[pin] = true;
+  retryStops();
+  hardwareOk_ = false;
+  return false;
 }
 
 Motion::Start Motion::start(const bool* target, uint32_t nowMs) {
@@ -52,7 +81,7 @@ Motion::Start Motion::start(const bool* target, uint32_t nowMs) {
       const size_t pin = row * s_.cols + col;
       if (pin < s_.firstPin || pin >= s_.pinLimit) continue;
       target_[pin] = target[pin];
-      if (target_[pin] != raised(pin)) order_[orderCount_++] = pin;
+      if (unknown_[pin] || target_[pin] != raised_[pin]) order_[orderCount_++] = pin;
     }
   }
   if (orderCount_ == 0) return Start::kDone;
@@ -71,9 +100,8 @@ bool Motion::startBatch(uint32_t nowMs) {
   while (next_ < orderCount_ && batchCount_ < s_.batchSize && order_[next_] % s_.cols == column) {
     const size_t pin = order_[next_++];
     const bool up = target_[pin];
-    batch_[batchCount_++] = {pin, nowMs, up ? raiseMs_ : lowerForMs_[pin], false};
-    // A failed write may still have started the servo, so it is stopped (and retried) either way.
-    stopPending_[pin] = true;
+    batch_[batchCount_++] = {pin, nowMs, up ? raiseMs_ : lowerMs_, false};
+    unknown_[pin] = true;  // until the servo has had time to arrive
     if (!driver_.pulse(pin, pulseFor(pin, up))) return false;
   }
   phase_ = Phase::kRunning;
@@ -81,8 +109,12 @@ bool Motion::startBatch(uint32_t nowMs) {
 }
 
 Motion::Tick Motion::fault() {
+  // Servos in the failed group may be half way: send no more pulses to them (they go limp) and drive them again
+  // on the next move.
   for (size_t i = 0; i < batchCount_; ++i) {
-    if (!batch_[i].done) unknown_[batch_[i].pin] = true;
+    if (batch_[i].done) continue;
+    unknown_[batch_[i].pin] = true;
+    stopPending_[batch_[i].pin] = true;
   }
   retryStops();
   batchCount_ = 0;
@@ -107,10 +139,13 @@ Motion::Tick Motion::tick(uint32_t nowMs) {
       allDone = false;
       continue;
     }
-    stopPending_[r.pin] = !driver_.stop(r.pin);
-    if (stopPending_[r.pin]) return fault();
+    if (!s_.holdAfterMove) {
+      stopPending_[r.pin] = !driver_.stop(r.pin);
+      if (stopPending_[r.pin]) return fault();
+    }
     r.done = true;
-    lowerForMs_[r.pin] = target_[r.pin] ? lowerMs_ : 0;
+    raised_[r.pin] = target_[r.pin];
+    unknown_[r.pin] = false;
   }
   if (!allDone) return Tick::kMoving;
 
