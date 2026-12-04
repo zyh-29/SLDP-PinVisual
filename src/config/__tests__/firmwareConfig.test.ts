@@ -30,6 +30,7 @@ describe('firmware config matches the app', () => {
 
   it('servo wiring', () => {
     expect(Number(define('PV_CHANNELS_PER_BOARD'))).toBe(SERVO_LAYOUT.channelsPerBoard);
+    expect(Number(define('PV_FIRST_CHANNEL'))).toBe(SERVO_LAYOUT.firstChannel);
     expect(Number(define('PV_FIRST_I2C_ADDRESS'))).toBe(SERVO_LAYOUT.firstI2cAddress);
   });
 

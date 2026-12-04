@@ -1,4 +1,4 @@
-// PinVisual 3 x 3 board with 180-degree (positional) servos.
+// PinVisual 2 x 3 board (the bottom two rows of the 3 x 3 build) with 180-degree (positional) servos.
 //
 // Rack-and-pinion build: each servo turns a 14-tooth gear (pitch radius 7 mm) that drives a toothed pin straight up
 // and down, about 0.12 mm per degree. Up and down are set around each pin's level pulse (the middle of its travel,
@@ -52,7 +52,8 @@ constexpr long kNudgeUs = 10;
 // strains until its pulse stops); the pin's teeth stay in mesh up to about 800 us either way.
 constexpr long kMinSwingUs = 100;
 constexpr long kMaxSwingUs = 600;
-// Where the calibration is saved on the board (the same keys as the PinVisual_Calibrate sketch).
+// Where the calibration is saved on the board (the same keys as the PinVisual_Calibrate sketch). Keys are numbered by
+// servo channel, so values saved when the board had nine pins still belong to the right servo.
 constexpr char kPrefsNamespace[] = "pinvisual";
 
 constexpr bool levelsValid() {
@@ -66,7 +67,7 @@ constexpr bool levelsValid() {
 }
 
 static_assert(PV_TEST_PIN >= 0 && PV_TEST_PIN < PV_ROWS * PV_COLS, "Invalid test pin");
-static_assert(!PV_SERVO_BOARDS || kPinCount <= PV_CHANNELS_PER_BOARD, "Grid exceeds one PCA9685");
+static_assert(!PV_SERVO_BOARDS || PV_FIRST_CHANNEL + kPinCount <= PV_CHANNELS_PER_BOARD, "Grid exceeds one PCA9685");
 static_assert(kPinCount <= pinvisual::kMaxPins, "Grid exceeds the motion planner");
 static_assert(sizeof(kLevelUs) / sizeof(kLevelUs[0]) == kPinCount, "PV_LEVEL_US needs one value per pin");
 static_assert(sizeof(kUpDir) / sizeof(kUpDir[0]) == kPinCount, "PV_UP_DIR needs one value per pin");
@@ -100,7 +101,7 @@ class Driver : public pinvisual::ServoDriver {
 #if PV_SERVO_BOARDS
     // The PCA9685 divides each frame into 4096 ticks.
     const uint32_t ticks = (uint32_t{us} * PV_SERVO_HZ * 4096 + 500000) / 1000000;
-    return pca_.setPWM(pin, 0, ticks) == 0;
+    return pca_.setPWM(PV_FIRST_CHANNEL + pin, 0, ticks) == 0;
 #else
     // 64-bit math: us * 50 * 65536 does not fit in 32 bits.
     const uint64_t duty = uint64_t{us} * PV_SERVO_HZ * (1u << kLedcBits) / 1000000;
@@ -110,7 +111,7 @@ class Driver : public pinvisual::ServoDriver {
 
   bool stop(size_t pin) override {
 #if PV_SERVO_BOARDS
-    return pca_.setPWM(pin, 0, 4096) == 0;  // Full off: no pulses.
+    return pca_.setPWM(PV_FIRST_CHANNEL + pin, 0, 4096) == 0;  // Full off: no pulses.
 #else
     return pin == PV_TEST_PIN && ledcWrite(PV_DIRECT_GPIO, 0);
 #endif
@@ -245,8 +246,8 @@ void startServos() {
     return;
   }
 #if PV_SERVO_BOARDS
-  Serial.printf("PCA9685 0x%02X detected, servo channels 0-%u\n", PV_FIRST_I2C_ADDRESS,
-                static_cast<unsigned>(kPinCount - 1));
+  Serial.printf("PCA9685 0x%02X detected, servo channels %u-%u\n", PV_FIRST_I2C_ADDRESS,
+                static_cast<unsigned>(PV_FIRST_CHANNEL), static_cast<unsigned>(PV_FIRST_CHANNEL + kPinCount - 1));
 #else
   Serial.printf("Servo signal on GPIO%d\n", PV_DIRECT_GPIO);
 #endif
@@ -317,9 +318,9 @@ void loadCalibration() {
   motion.setDownSwingUs(prefs.getInt("dnsw", PV_DOWN_SWING_US));
   for (size_t pin = kFirstPin; pin < kPinLimit; ++pin) {
     char key[8];
-    snprintf(key, sizeof(key), "lv%u", static_cast<unsigned>(pin));
+    snprintf(key, sizeof(key), "lv%u", static_cast<unsigned>(PV_FIRST_CHANNEL + pin));
     motion.setLevelUs(pin, motion.clampUs(prefs.getInt(key, kLevelUs[pin])));
-    snprintf(key, sizeof(key), "dr%u", static_cast<unsigned>(pin));
+    snprintf(key, sizeof(key), "dr%u", static_cast<unsigned>(PV_FIRST_CHANNEL + pin));
     if (prefs.getChar(key, kUpDir[pin]) != motion.upDir(pin)) motion.flipUpDir(pin);
   }
   prefs.end();
@@ -331,9 +332,9 @@ void saveCalibration() {
   prefs.putInt("dnsw", motion.downSwingUs());
   for (size_t pin = kFirstPin; pin < kPinLimit; ++pin) {
     char key[8];
-    snprintf(key, sizeof(key), "lv%u", static_cast<unsigned>(pin));
+    snprintf(key, sizeof(key), "lv%u", static_cast<unsigned>(PV_FIRST_CHANNEL + pin));
     prefs.putInt(key, motion.levelUs(pin));
-    snprintf(key, sizeof(key), "dr%u", static_cast<unsigned>(pin));
+    snprintf(key, sizeof(key), "dr%u", static_cast<unsigned>(PV_FIRST_CHANNEL + pin));
     prefs.putChar(key, motion.upDir(pin));
   }
   prefs.end();

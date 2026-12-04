@@ -7,19 +7,22 @@
  */
 
 /**
- * The 5 rows x 6 columns (30 pin) layout. The 3 x 3 board is in use. Returning to 5 x 6 requires ESP32 firmware
+ * The 5 rows x 6 columns (30 pin) layout, on hold. Returning to 5 x 6 requires ESP32 firmware
  * that can drive multiple PCA9685 boards, as well as a matching grid size in the app and firmware.
  */
 export const GRID_5X6 = { rows: 5, cols: 6, pinPitchRatio: 1 } as const;
 
-/** The 3 x 3 (9 pin) board in use now. */
+/** The full 3 x 3 (9 pin) board, for when its top row has servos. */
 export const GRID_3X3 = { rows: 3, cols: 3, pinPitchRatio: 1 } as const;
+
+/** In use now: the bottom two rows of the 3 x 3 board (6 pins), the only ones with servos. */
+export const GRID_2X3 = { rows: 2, cols: 3, pinPitchRatio: 1 } as const;
 
 /**
  * Pin grid layout every tab uses. `pinPitchRatio` is horizontal pin pitch divided by vertical pin pitch (1 = square
  * spacing); image conversion uses it so pictures are not stretched on the pins.
  */
-export const GRID: { readonly rows: number; readonly cols: number; readonly pinPitchRatio: number } = GRID_3X3;
+export const GRID: { readonly rows: number; readonly cols: number; readonly pinPitchRatio: number } = GRID_2X3;
 
 /** Upper bounds the protocol supports (1 byte each for rows / cols). */
 export const GRID_LIMITS = { maxRows: 64, maxCols: 64 } as const;
@@ -65,11 +68,13 @@ export const PROTOCOL = {
 
 /**
  * Suggested servo wiring (documentation only - the app never addresses
- * servos directly). Pin index i maps to PCA9685 board floor(i / 16),
- * channel i % 16, I2C address 0x40 + board.
+ * servos directly). With n = firstChannel + i, pin index i maps to PCA9685
+ * board floor(n / 16), channel n % 16, I2C address 0x40 + board.
  */
 export const SERVO_LAYOUT = {
   channelsPerBoard: 16,
+  /** The first pin's channel: 3, since channels 0 to 2 were the top row, which has no servos. */
+  firstChannel: 3,
   firstI2cAddress: 0x40,
 } as const;
 

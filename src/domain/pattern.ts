@@ -131,11 +131,12 @@ export function cellsFromString(s: string, rows: number, cols: number): Pattern 
 
 /** Suggested servo wiring for a pin index (documentation only). */
 export function servoForPin(index: number): { board: number; i2cAddress: number; channel: number } {
-  const board = Math.floor(index / SERVO_LAYOUT.channelsPerBoard);
+  const n = SERVO_LAYOUT.firstChannel + index;
+  const board = Math.floor(n / SERVO_LAYOUT.channelsPerBoard);
   return {
     board,
     i2cAddress: SERVO_LAYOUT.firstI2cAddress + board,
-    channel: index % SERVO_LAYOUT.channelsPerBoard,
+    channel: n % SERVO_LAYOUT.channelsPerBoard,
   };
 }
 

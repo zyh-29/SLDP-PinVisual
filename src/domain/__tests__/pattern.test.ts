@@ -40,10 +40,10 @@ describe('pin ordering', () => {
   });
 
   it('maps pins to suggested PCA9685 channels', () => {
-    expect(servoForPin(0)).toEqual({ board: 0, i2cAddress: 0x40, channel: 0 });
-    expect(servoForPin(15)).toEqual({ board: 0, i2cAddress: 0x40, channel: 15 });
-    expect(servoForPin(16)).toEqual({ board: 1, i2cAddress: 0x41, channel: 0 });
-    expect(servoForPin(39)).toEqual({ board: 2, i2cAddress: 0x42, channel: 7 });
+    expect(servoForPin(0)).toEqual({ board: 0, i2cAddress: 0x40, channel: 3 });
+    expect(servoForPin(12)).toEqual({ board: 0, i2cAddress: 0x40, channel: 15 });
+    expect(servoForPin(13)).toEqual({ board: 1, i2cAddress: 0x41, channel: 0 });
+    expect(servoForPin(36)).toEqual({ board: 2, i2cAddress: 0x42, channel: 7 });
   });
 });
 

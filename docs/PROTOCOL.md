@@ -50,6 +50,7 @@ row 4    24   25   26   27   28   29
 **Suggested** servo wiring (the app does not depend on it; change freely in
 firmware): pin `i` → PCA9685 board `i / 16`, channel `i % 16`, I²C address
 `0x40 + board`. For 30 pins: boards 0x40 (pins 0–15) and 0x41 (16–29).
+The current 2 × 3 board starts at channel 3 instead: pins 0–5 are on channels 3–8.
 
 ## 3. Message format
 
@@ -126,7 +127,7 @@ Firmware reassembly rules:
 - Send `status = OK` **after** validating the message and once the servos have
   **finished moving** (keep it under the 3 s timeout). The app times things
   from the ACK, such as how long a braille cell stays up, so an early ACK would
-  start the clock while pins are still on their way. The 3 × 3 sketch moves
+  start the clock while pins are still on their way. The sketch moves
   changed pins column by column, with up to two servos per group and a 100 ms
   pause between groups. It acknowledges after the last group stops. A pattern
   that matches the current positions is acknowledged at once.
@@ -210,7 +211,7 @@ bool pin_raised(const uint8_t *bitmap, int index) {
 ## 9. Open questions for the hardware team
 
 - Final grid size and pin pitch (update `GRID` in `src/config/hardware.ts`).
-- Verify that the power supply can drive two servos at a time on the 3 × 3
+- Verify that the power supply can drive two servos at a time on the 2 × 3
   board.
 - Decide how to establish a known pin position at power-up. The current sketch
   assumes all pins start lowered and leaves them in place on disconnect.

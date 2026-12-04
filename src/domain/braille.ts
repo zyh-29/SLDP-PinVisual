@@ -152,31 +152,30 @@ function wordAt(chars: string[], i: number): { start: number; allCaps: boolean }
 }
 
 /**
- * Whether cells lie on their side: on the 3 x 3 board only the bottom two rows of pins work, and a cell is three dots
- * tall. Turning the board a quarter turn clockwise makes them upright.
+ * Whether cells lie on their side: the 2 x 3 board is two pins tall and a cell is three dots tall. Turning the board a quarter turn clockwise makes them upright.
  */
 export function cellsAreSideways(rows: number, cols: number): boolean {
-  return rows === 3 && cols === 3;
+  return rows === 2 && cols === 3;
 }
 
 /**
- * Where a cell's dots go on the grid. On the 3 x 3 board, the bottom two rows, with the cell turned a quarter turn
- * counterclockwise: dots 1 2 3 along the bottom row and 4 5 6 along the middle one (the other way round would be
+ * Where a cell's dots go on the grid. On the 2 x 3 board the cell fills the board, turned a quarter turn
+ * counterclockwise: dots 1 2 3 along the bottom row and 4 5 6 along the top one (the other way round would be
  * mirrored, and unreadable from any side). On bigger grids the cell is upright, in the middle. Null when the grid
  * is smaller than a cell.
  */
 export function dotPositions(rows: number, cols: number): Record<Dot, { row: number; col: number }> | null {
-  if (rows < 3 || cols < 2) return null;
   if (cellsAreSideways(rows, cols)) {
     return {
-      1: { row: 2, col: 0 },
-      2: { row: 2, col: 1 },
-      3: { row: 2, col: 2 },
-      4: { row: 1, col: 0 },
-      5: { row: 1, col: 1 },
-      6: { row: 1, col: 2 },
+      1: { row: 1, col: 0 },
+      2: { row: 1, col: 1 },
+      3: { row: 1, col: 2 },
+      4: { row: 0, col: 0 },
+      5: { row: 0, col: 1 },
+      6: { row: 0, col: 2 },
     };
   }
+  if (rows < 3 || cols < 2) return null;
   const top = Math.floor((rows - 3) / 2);
   const left = Math.floor((cols - 2) / 2);
   const right = left + 1;

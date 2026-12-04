@@ -44,16 +44,16 @@ describe('text to braille (UEB, uncontracted)', () => {
 });
 
 describe('a braille cell on the pins', () => {
-  it('on 3 × 3: sideways on the bottom two rows, dots 1 2 3 along the bottom, the top row always down', () => {
-    const p = cellPattern({ dots: [1, 2, 5], name: 'h' }, 3, 3);
-    expect(p.cells.join('')).toBe(['000', '010', '110'].join(''));
-    expect(cellPattern({ dots: [1, 2, 3, 4, 5, 6], name: 'all' }, 3, 3).cells.join('')).toBe('000111111');
+  it('on 2 × 3: sideways, dots 1 2 3 along the bottom row and 4 5 6 along the top', () => {
+    const p = cellPattern({ dots: [1, 2, 5], name: 'h' }, 2, 3);
+    expect(p.cells.join('')).toBe(['010', '110'].join(''));
+    expect(cellPattern({ dots: [1, 2, 3, 4, 5, 6], name: 'all' }, 2, 3).cells.join('')).toBe('111111');
   });
 
-  it('on 3 × 3: turning the board a quarter turn clockwise gives the upright cell, not its mirror image', () => {
-    const at = dotPositions(3, 3)!;
-    // Clockwise, (row, col) goes to (col, 2 - row).
-    const turned = ([1, 2, 3, 4, 5, 6] as const).map((d) => [at[d].col, 2 - at[d].row]);
+  it('on 2 × 3: turning the board a quarter turn clockwise gives the upright cell, not its mirror image', () => {
+    const at = dotPositions(2, 3)!;
+    // Clockwise, (row, col) goes to (col, 1 - row).
+    const turned = ([1, 2, 3, 4, 5, 6] as const).map((d) => [at[d].col, 1 - at[d].row]);
     expect(turned).toEqual([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]);
   });
 
@@ -62,8 +62,8 @@ describe('a braille cell on the pins', () => {
   });
 
   it('not at all on a grid smaller than a cell', () => {
-    expect(dotPositions(2, 3)).toBeNull();
-    expect(cellPattern({ dots: [1], name: 'a' }, 2, 3).cells.every((v) => v === 0)).toBe(true);
+    expect(dotPositions(2, 2)).toBeNull();
+    expect(cellPattern({ dots: [1], name: 'a' }, 2, 2).cells.every((v) => v === 0)).toBe(true);
   });
 
   it('is described for a screen reader', () => {

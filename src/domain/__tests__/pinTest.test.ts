@@ -15,13 +15,13 @@ describe('Pin Test: one pin at a time', () => {
   });
 
   it('down lowers every pin', () => {
-    expect(countRaised(singlePin(8, false))).toBe(0);
+    expect(countRaised(singlePin(5, false))).toBe(0);
   });
 
   it('where a pin is, and its servo (16 channels a board, from I²C 0x40)', () => {
-    expect(pinInfo(2)).toEqual({ row: 1, col: 2, gpio: null, servo: { board: 0, i2cAddress: 0x40, channel: 1 } });
+    expect(pinInfo(2)).toEqual({ row: 1, col: 2, gpio: null, servo: { board: 0, i2cAddress: 0x40, channel: 4 } });
     expect(pinInfo(GRID.cols + 2)).toMatchObject({ row: 2, col: 2 });
-    expect(pinInfo(17).servo).toEqual({ board: 1, i2cAddress: 0x41, channel: 0 });
+    expect(pinInfo(14).servo).toEqual({ board: 1, i2cAddress: 0x41, channel: 0 });
   });
 
   it('reads whether a pin is up from what the board confirmed', () => {
@@ -30,18 +30,18 @@ describe('Pin Test: one pin at a time', () => {
     expect(pinRaisedIn(singlePin(5, true), 6)).toBe(false);
   });
 
-  it('the tab tests the top-left pin on PCA9685 channel 0', () => {
-    expect(pinInfo(TEST_PIN)).toEqual({ row: 1, col: 1, gpio: null, servo: { board: 0, i2cAddress: 0x40, channel: 0 } });
+  it('the tab tests the top-left pin on PCA9685 channel 3', () => {
+    expect(pinInfo(TEST_PIN)).toEqual({ row: 1, col: 1, gpio: null, servo: { board: 0, i2cAddress: 0x40, channel: 3 } });
   });
 
   it('reaches the board as an ordinary pattern: that one pin up, then all down', async () => {
     const mock = new MockDriver();
     const controller = new DeviceController(mock);
     await controller.connect({ id: MOCK_DEVICE_ID, name: MOCK_DEVICE_NAME });
-    expect((await controller.sendPattern(singlePin(8, true))).ok).toBe(true);
-    expect(mock.firmware?.simulatedPins).toEqual(singlePin(8, true));
-    expect(pinRaisedIn(controller.getSnapshot().lastAcknowledgedPattern, 8)).toBe(true);
-    expect((await controller.sendPattern(singlePin(8, false))).ok).toBe(true);
+    expect((await controller.sendPattern(singlePin(5, true))).ok).toBe(true);
+    expect(mock.firmware?.simulatedPins).toEqual(singlePin(5, true));
+    expect(pinRaisedIn(controller.getSnapshot().lastAcknowledgedPattern, 5)).toBe(true);
+    expect((await controller.sendPattern(singlePin(5, false))).ok).toBe(true);
     expect(countRaised(mock.firmware!.simulatedPins!)).toBe(0);
   });
 });

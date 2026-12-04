@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react
 
 import { GRID, PIN_SETTLE_MS } from '@/config/hardware';
 import { sendWhenFree } from '@/device/sendWhenFree';
-import { type BrailleCell, cellPattern, cellsAreSideways, describeCell, toBraille } from '@/domain/braille';
+import { type BrailleCell, cellPattern, cellsAreSideways, describeCell, dotPositions, toBraille } from '@/domain/braille';
 import { cellsToString, createEmptyPattern } from '@/domain/pattern';
 import { useDevice } from '@/state/DeviceProvider';
 import { CommandStatus } from '@/ui/CommandStatus';
@@ -48,7 +48,7 @@ export default function BrailleScreen() {
   const go = useCallback((i: number) => setAt((a) => ({ index: i, visit: a.visit + 1 })), []);
   const cell: BrailleCell | undefined = cells[index];
   const pattern = useMemo(() => cellPattern(cell ?? { dots: [], name: '' }, GRID.rows, GRID.cols), [cell]);
-  const fits = GRID.rows >= 3 && GRID.cols >= 2;
+  const fits = dotPositions(GRID.rows, GRID.cols) !== null;
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>('1');
   const [loop, setLoop] = useState(false);
@@ -164,7 +164,7 @@ export default function BrailleScreen() {
 
             <Section
               title="Player"
-              footer={SIDEWAYS ? 'Cells lie sideways on the bottom two rows. Turn the board a quarter turn clockwise to read them upright.' : undefined}>
+              footer={SIDEWAYS ? 'Cells lie sideways on the pins. Turn the board a quarter turn clockwise to read them upright.' : undefined}>
               {fits ? (
                 <>
                   <View style={styles.header}>
@@ -235,7 +235,7 @@ export default function BrailleScreen() {
                 </>
               ) : (
                 <Label variant="body" secondary>
-                  A braille cell needs at least 3 rows and 2 columns of pins. This board is {GRID.rows} × {GRID.cols}.
+                  A braille cell needs 2 × 3 pins, or at least 3 rows and 2 columns. This board is {GRID.rows} × {GRID.cols}.
                 </Label>
               )}
             </Section>

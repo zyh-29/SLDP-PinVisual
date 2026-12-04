@@ -30,7 +30,7 @@ Speech Recognition.
 
 - **Version:** 1.0.0
 - **Platforms:** iOS, Android and web
-- **Grid:** 3 × 3 (9 pins), set in `src/config/hardware.ts` (a 5 × 6 layout is kept there, on hold)
+- **Grid:** 2 × 3 (6 pins, the bottom two rows of the 3 × 3 build), set in `src/config/hardware.ts` (3 × 3 and 5 × 6 layouts are kept there, on hold)
 - **Bundle ID (iOS) / Package (Android):** `com.sldp.pinvisual`
 - **Web app:** [zongyaohuang.com/pinvisual](https://zongyaohuang.com/pinvisual)
 
@@ -138,7 +138,7 @@ Bluetooth on phones needs a [development build](https://docs.expo.dev/develop/de
 | Grid size, BLE UUIDs, timing | `src/config/hardware.ts` |
 | Real phone and board test checklist | [docs/TESTING.md](docs/TESTING.md) |
 
-Wire the 3 × 3 board to PCA9685 channels 0–8. Follow the firmware serial test,
+Wire the six servos to PCA9685 channels 3–8. Follow the firmware serial test,
 then send patterns from the app's **Display** tab.
 
 ### How the App Talks to the Board
