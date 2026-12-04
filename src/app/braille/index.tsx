@@ -25,6 +25,8 @@ const SPEEDS = ['0.5', '1', '2', '3'] as const;
 type Speed = (typeof SPEEDS)[number];
 /** Cells lie on their side on this board (see cellsAreSideways). */
 const SIDEWAYS = cellsAreSideways(GRID.rows, GRID.cols);
+/** On screen cells are always upright, as they're read: for a sideways board, as it looks once turned. */
+const PREVIEW = SIDEWAYS ? { rows: GRID.cols, cols: GRID.rows } : GRID;
 /** Between two identical cells (the "ll" in "hello") the pins drop for this long, so the second one is felt. */
 const GAP_MS = 250;
 
@@ -47,7 +49,9 @@ export default function BrailleScreen() {
   const index = Math.min(at.index, Math.max(0, count - 1));
   const go = useCallback((i: number) => setAt((a) => ({ index: i, visit: a.visit + 1 })), []);
   const cell: BrailleCell | undefined = cells[index];
+  /** What the board gets, and the same cell as drawn here. */
   const pattern = useMemo(() => cellPattern(cell ?? { dots: [], name: '' }, GRID.rows, GRID.cols), [cell]);
+  const preview = useMemo(() => cellPattern(cell ?? { dots: [], name: '' }, PREVIEW.rows, PREVIEW.cols), [cell]);
   const fits = dotPositions(GRID.rows, GRID.cols) !== null;
   const [playing, setPlaying] = useState(false);
   const [speed, setSpeed] = useState<Speed>('1');
@@ -164,7 +168,7 @@ export default function BrailleScreen() {
 
             <Section
               title="Player"
-              footer={SIDEWAYS ? 'Cells lie sideways on the pins. Turn the board a quarter turn clockwise to read them upright.' : undefined}>
+              footer={SIDEWAYS ? 'Shown as you read it. Turn the board a quarter turn clockwise to match.' : undefined}>
               {fits ? (
                 <>
                   <View style={styles.header}>
@@ -179,13 +183,11 @@ export default function BrailleScreen() {
                   </View>
                   <Label variant="footnote" secondary numberOfLines={1}>
                     {!cell
-                      ? SIDEWAYS
-                        ? 'Dots 1 2 3 along the bottom, 4 5 6 above them'
-                        : 'Dots 1 2 3 down the left, 4 5 6 down the right'
+                      ? 'Dots 1 2 3 down the left, 4 5 6 down the right'
                       : `${cell.dots.length ? `Dot${cell.dots.length > 1 ? 's' : ''} ${cell.dots.join(' ')}` : 'No dots'}${word ? ` · in “${word}”` : ' · between words'}`}
                   </Label>
                   <View accessible accessibilityRole="image" accessibilityLabel={cell ? `Braille cell: ${describeCell(cell)}` : 'Empty braille cell'}>
-                    <PinGrid pattern={pattern} />
+                    <PinGrid pattern={preview} />
                   </View>
                   <View
                     style={[styles.progressTrack, { backgroundColor: t.fill }]}
@@ -295,7 +297,7 @@ export default function BrailleScreen() {
                         styles.thumb,
                         { borderColor: i === index ? t.tint : 'transparent', opacity: pressed ? 0.6 : 1 },
                       ]}>
-                      <PinGrid pattern={cellPattern(c, GRID.rows, GRID.cols)} cellSize={THUMB_PIN} />
+                      <PinGrid pattern={cellPattern(c, PREVIEW.rows, PREVIEW.cols)} cellSize={THUMB_PIN} />
                     </Pressable>
                   ))}
                 </View>

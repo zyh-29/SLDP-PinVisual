@@ -57,6 +57,10 @@ describe('a braille cell on the pins', () => {
     expect(turned).toEqual([[0, 0], [1, 0], [2, 0], [0, 1], [1, 1], [2, 1]]);
   });
 
+  it('on 3 × 2 (the preview of a turned 2 × 3 board): upright, filling it', () => {
+    expect(cellPattern({ dots: [1, 2, 5], name: 'h' }, 3, 2).cells.join('')).toBe(['10', '11', '00'].join(''));
+  });
+
   it('on a bigger grid: in the middle', () => {
     expect(dotPositions(5, 6)).toMatchObject({ 1: { row: 1, col: 2 }, 6: { row: 3, col: 3 } });
   });
