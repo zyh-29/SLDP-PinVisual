@@ -4,7 +4,7 @@ import { ActivityIndicator, Pressable, StyleSheet, TextInput, View } from 'react
 
 import { GRID, PIN_SETTLE_MS } from '@/config/hardware';
 import { sendWhenFree } from '@/device/sendWhenFree';
-import { type BrailleCell, cellPattern, describeCell, toBraille } from '@/domain/braille';
+import { type BrailleCell, cellPattern, cellsAreSideways, describeCell, toBraille } from '@/domain/braille';
 import { cellsToString, createEmptyPattern } from '@/domain/pattern';
 import { useDevice } from '@/state/DeviceProvider';
 import { CommandStatus } from '@/ui/CommandStatus';
@@ -23,6 +23,8 @@ const THUMB_PIN = 9;
  */
 const SPEEDS = ['0.5', '1', '2', '3'] as const;
 type Speed = (typeof SPEEDS)[number];
+/** Cells lie on their side on this board (see cellsAreSideways). */
+const SIDEWAYS = cellsAreSideways(GRID.rows, GRID.cols);
 /** Between two identical cells (the "ll" in "hello") the pins drop for this long, so the second one is felt. */
 const GAP_MS = 250;
 
@@ -160,7 +162,9 @@ export default function BrailleScreen() {
               </View>
             </Section>
 
-            <Section title="Player">
+            <Section
+              title="Player"
+              footer={SIDEWAYS ? 'Cells lie sideways on the bottom two rows. Turn the board a quarter turn clockwise to read them upright.' : undefined}>
               {fits ? (
                 <>
                   <View style={styles.header}>
@@ -175,7 +179,9 @@ export default function BrailleScreen() {
                   </View>
                   <Label variant="footnote" secondary numberOfLines={1}>
                     {!cell
-                      ? 'Dots 1 2 3 down the left, 4 5 6 down the right'
+                      ? SIDEWAYS
+                        ? 'Dots 1 2 3 along the bottom, 4 5 6 above them'
+                        : 'Dots 1 2 3 down the left, 4 5 6 down the right'
                       : `${cell.dots.length ? `Dot${cell.dots.length > 1 ? 's' : ''} ${cell.dots.join(' ')}` : 'No dots'}${word ? ` · in “${word}”` : ' · between words'}`}
                   </Label>
                   <View accessible accessibilityRole="image" accessibilityLabel={cell ? `Braille cell: ${describeCell(cell)}` : 'Empty braille cell'}>

@@ -1,9 +1,10 @@
 // PinVisual 3 x 3 board with 180-degree (positional) servos.
 //
-// Each pin's servo turns to an angle: up and down are set around that pin's level pulse (horn horizontal, pointing
-// at its pin), calibrated from the serial monitor and saved on the board. loop() never waits for a servo:
-// motion.cpp times each move, and the board acknowledges a command when its move ends. Bluetooth, the serial
-// monitor and stop retries keep running while the pins move.
+// Rack-and-pinion build: each servo turns a 14-tooth gear (pitch radius 7 mm) that drives a toothed pin straight up
+// and down, about 0.12 mm per degree. Up and down are set around each pin's level pulse (the middle of its travel,
+// cap about 5.5 mm above the lid), calibrated from the serial monitor and saved on the board. loop() never waits for
+// a servo: motion.cpp times each move, and the board acknowledges a command when its move ends. Bluetooth, the
+// serial monitor and stop retries keep running while the pins move.
 #include <BLE2902.h>
 #include <BLEDevice.h>
 #include <BLEServer.h>
@@ -46,9 +47,11 @@ constexpr int16_t kLevelUs[] = PV_LEVEL_US;
 constexpr int8_t kUpDir[] = PV_UP_DIR;
 // Calibration nudges (serial + and -) default to this step.
 constexpr long kNudgeUs = 10;
-// Swings the serial a and b commands accept. Above about 420 us the pin's fork can reach the guide plate.
+// Swings the serial a and b commands accept (about 0.12 mm of pin travel per 10 us). The defaults (415 us) take the
+// cap from 1 mm to 10 mm above the lid. About 45 us more down swing seats the cap on the guide block (the servo then
+// strains until its pulse stops); the pin's teeth stay in mesh up to about 800 us either way.
 constexpr long kMinSwingUs = 100;
-constexpr long kMaxSwingUs = 420;
+constexpr long kMaxSwingUs = 600;
 // Where the calibration is saved on the board (the same keys as the PinVisual_Calibrate sketch).
 constexpr char kPrefsNamespace[] = "pinvisual";
 
@@ -415,8 +418,8 @@ void selectCalPin(const char* arg) {
     Serial.println("Pins are moving or the servo output is unavailable. Try again.");
     return;
   }
-  Serial.printf("Pin %ld at its level pulse %d us. Use + and - until the horn is horizontal, pointing at its pin, "
-                "then v.\n", number, calUs);
+  Serial.printf("Pin %ld at its level pulse %d us. Use + and - (10 us = 0.12 mm) until the cap is about 5.5 mm above "
+                "the lid (half way), then v.\n", number, calUs);
 }
 
 // +<us> / -<us>: move the calibration pin by that many microseconds (10 when no number).

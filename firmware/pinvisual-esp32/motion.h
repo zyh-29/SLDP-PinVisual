@@ -6,9 +6,9 @@
 //
 // A positional servo turns to the angle its pulse width asks for and holds it, so a pin's position is set by the
 // pulse, not by how long the servo runs:
-//   - every pin has its own level pulse (the horn horizontal, pointing at its pin) and up direction. Up is level
-//     plus the up swing and down is level minus the down swing, so each horn swings around level whichever spline
-//     tooth it was pushed onto;
+//   - every pin has its own level pulse (the middle of its travel) and up direction. Up is level plus the up swing
+//     and down is level minus the down swing, so each pin travels around its middle whichever gear tooth it
+//     meshed on;
 //   - changed pins move one column at a time, up to `batchSize` from the same column together, with a pause between
 //     groups (this limits the current drawn from the servo supply). A group is done after the servo travel time;
 //   - a pin whose position is not known (at power-up, after a write failure, or after a calibration nudge) is marked
@@ -39,7 +39,7 @@ struct MotionSettings {
   // Pins [firstPin, pinLimit) are driven; others are ignored (direct GPIO mode drives one pin).
   size_t firstPin;
   size_t pinLimit;
-  // Per pin, row order: the pulse that holds the horn level, and +1 when a longer pulse raises the pin (-1 when a
+  // Per pin, row order: the pulse that holds the pin mid-travel, and +1 when a longer pulse raises the pin (-1 when a
   // shorter one does). Copied at construction; change them later with the calibration setters.
   const int16_t* levelUs;
   const int8_t* upDir;

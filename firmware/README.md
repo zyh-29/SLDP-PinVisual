@@ -3,11 +3,13 @@
 The Arduino sketch receives 3 × 3 patterns over Bluetooth LE as `PinVisual-01`.
 It drives nine 180° (positional) servos: each servo gets the pulse for its angle
 long enough to get there (350 ms), then the pulse stops so the servo is quiet;
-its gearbox keeps the light pin in place. Every pin has its own **level** pulse, where its horn is horizontal and
-points at its pin, so the link stays close to straight. A raised pin sits at
-level plus the up swing (360 µs, about 32°) and a lowered pin at level minus the
-down swing (250 µs, about 22°). The calibration is done from the Serial Monitor
-and saved on the board.
+its gearbox keeps the light pin in place. In the rack-and-pinion build a small gear
+on each servo drives a toothed pin straight up and down (about 0.12 mm per degree).
+Every pin has its own **level** pulse: the middle of its travel, with the cap about
+5.5 mm above the lid. A raised pin sits at level plus the up swing (415 µs, about
+37°, cap about 10 mm up) and a lowered pin at level minus the down swing (415 µs,
+cap about 1 mm up). The calibration is done from the Serial Monitor and saved on
+the board.
 
 Each pattern or reset moves changed pins one column at a time, from left to
 right. Up to two servos in the same column move together, with a 100 ms pause
@@ -56,19 +58,18 @@ detected but the servo does not move.
    on channel 8. Bare `u` and `d` default to pin 1.
 5. Calibrate each pin once (the values are saved on the board):
    - Send `c1` to select pin 1. Its servo moves to its current level pulse.
-   - Send `+` or `-` (10 µs steps, or `+50` / `-50`) until the horn is
-     **horizontal, pointing at its pin**, then send `v` to store that as level.
-     If the horn needs a pulse below about 750 µs or above about 2250 µs, it sits
-     too far round on the spline: pull it off, push it back on one tooth closer
-     to level, and try again.
+   - Send `+` or `-` (10 µs steps, about 0.12 mm; or `+50` / `-50`) until the pin's
+     cap is **about 5.5 mm above the lid** (halfway), then send `v` to store that as
+     level. If that needs a pulse below about 1000 µs or above about 2000 µs, lift
+     the pin out and drop it back in one tooth (3.1 mm) higher or lower, and try again.
    - Send `u1` and `d1`. If the pin moves the wrong way, send `f` (flip).
-     The defaults already flip pins 3, 6 and 9, because the v4 right rack mounts
+     The defaults already flip pins 3, 6 and 9, because the right rack mounts
      that column's servos mirrored.
    - Repeat for pins 2–9, then send `w` to save. `w` also prints the values as
      `PV_LEVEL_US` and `PV_UP_DIR` lines you can paste into `config.h`.
-   - `a<us>` and `b<us>` change how far up and down swing from level (for
-     example `a400` lifts the pins higher). Above about 420 µs the pin's fork
-     can reach the guide plate. Send `w` to keep the change.
+   - `a<us>` and `b<us>` change how far up and down swing from level (415 µs
+     each by default). If a lowered cap presses into the bottom of its recess
+     (the servo hums or strains), lower `b` a little. Send `w` to keep the change.
    - `s` shows every pin's state, level, direction and pulses. `t<ms>` and
      `l<ms>` set how long each servo gets its pulse for a raise and a lower
      (350 ms by default) until restart; save them as `PV_SERVO_TURN_MS` and `PV_SERVO_LOWER_MS`.

@@ -39,20 +39,21 @@
 // 1 = drive the full grid on the PCA9685. 0 = drive the test pin through GPIO18.
 #define PV_SERVO_BOARDS 1
 
-// Each pin's horn swings around LEVEL: horizontal, pointing toward its pin, so the link stays close to straight.
-// Per-pin pulse (us) that holds the horn level, in row order (pin 1 first). A horn can only sit on the spline in
-// 15-17 degree steps, so each servo's level differs. Find it with the serial c, +, -, v commands and save with w;
-// values saved on the board override these defaults.
+// Rack-and-pinion build: a 14-tooth gear (pitch radius 7 mm) on each servo drives a toothed pin, so the pin moves
+// about 0.12 mm per degree. Each pin has a LEVEL pulse = the middle of its travel (cap about 5.5 mm above the lid);
+// up = level + up swing, down = level - down swing. Each servo's level differs a little (the pin meshes one tooth at a
+// time). Find it with the serial c, +, -, v commands and save with w; values saved on the board override these.
 #define PV_LEVEL_US {1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500, 1500}
 // Per pin: 1 if a longer pulse raises the pin, -1 if a shorter one does (serial f flips it).
-// The v4 right rack mounts the right-column servos mirrored (shafts facing the other way), so pins 3, 6 and 9
+// The right rack mounts the right-column servos mirrored (shafts facing the other way), so pins 3, 6 and 9
 // turn the opposite way for "up".
 #define PV_UP_DIR {1, 1, -1, 1, 1, -1, 1, 1, -1}
-// How far up and down swing from level, in us (about 11 us per degree). Up swings further than down so the pins
-// rise higher: 360 us is about 32 degrees (about 9 mm of travel with the 10 mm horn hole), 250 us about 22 degrees.
-// Above about 420 us the pin's fork can reach the guide plate. Serial a<us> and b<us> change them.
-#define PV_UP_SWING_US 360
-#define PV_DOWN_SWING_US 250
+// How far up and down swing from level, in us (about 11 us per degree, 0.12 mm of pin travel per degree).
+// 415 us each way is about 37 degrees, about 4.6 mm: 9.1 mm total, from 1 mm to 10 mm above the lid. A bigger
+// swing pushes the cap into the bottom of its recess (servo strains) or lifts the pin higher; the toothed part of the
+// pin covers about 2 mm extra each way. Serial a<us> and b<us> change them.
+#define PV_UP_SWING_US 415
+#define PV_DOWN_SWING_US 415
 // Every pulse is clamped to this range (the servo's rated travel).
 #define PV_PULSE_MIN_US 500
 #define PV_PULSE_MAX_US 2500
